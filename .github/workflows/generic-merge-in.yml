@@ -1,0 +1,56 @@
+name: Generic merge to IN
+on:
+  workflow_call:
+    inputs:
+      dry-run:
+        required: false
+        type: boolean
+        default: false
+      verbose:
+        required: false
+        type: boolean
+        default: false
+      repository_name:
+        required: true
+        type: string
+      BASE_BRANCH: 
+        required: false
+        type: string
+        default: development
+    secrets:
+      gha_app_id:
+        required: true
+      gha_app_private_key:
+        required: true
+
+jobs:
+  merge-branch:
+    runs-on: ubuntu-latest
+    steps:
+     - name: my-app-install token
+       id: my-app
+       uses: getsentry/action-github-app-token@v3
+       with:
+          app_id: ${{ secrets.gha_app_id }}
+          private_key: ${{ secrets.gha_app_private_key }}
+
+     - name: Checkout private repo
+       uses: actions/checkout@v4
+       with:
+           repository_name: ${{ inputs.repository_name }}
+           token: ${{ steps.my-app.outputs.token }}
+           fetch-depth: 0
+
+     - name: Merge ${{ inputs.BASE_BRANCH }} to IN
+       run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout in 2>/dev/null || git checkout -b in
+          git merge -m 'merge ${{ inputs.BASE_BRANCH }} to in' origin/${{ inputs.BASE_BRANCH }} ${{ inputs.verbose && '-v'|| '' }}
+          
+     - name: Push changes
+       uses: ad-m/github-push-action@master
+       with:
+          github_token: ${{ steps.my-app.outputs.token }}
+          branch: in
+#           git push origin in ${{ inputs.dry-run && '--dry-run'|| '' }} ${{ inputs.verbose && '-v'|| '' }} \

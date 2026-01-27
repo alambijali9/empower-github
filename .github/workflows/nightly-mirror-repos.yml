@@ -1,0 +1,80 @@
+name: Nightly mirror repo
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 * * *'
+
+jobs:
+  getSecrets:
+    runs-on: pd-cluster
+    steps:        
+      - name: Get github app id
+        uses: empowerplatform/empower-github/actions/get_keyvault_secrets@main
+        id: getAppId
+        with:
+          SECRETS: "gha-app-id"
+          KEYVAULT_NAME: "empcentral-pd-kv"
+          KEYVAULT_CREDENTIALS: ${{ secrets.INTERNAL_SP_CREDENTIALS }} 
+
+      - name: Get github app private key
+        uses: empowerplatform/empower-github/actions/get_keyvault_secrets_multiline@main
+        id: getAppSecret
+        with:
+          SECRETS: "gha-app-private-key"
+          KEYVAULT_NAME: "empcentral-pd-kv"
+          KEYVAULT_CREDENTIALS: ${{ secrets.INTERNAL_SP_CREDENTIALS }} 
+
+    outputs:
+      gha_app_id: ${{ steps.getAppId.outputs.gha-app-id }}   
+      gha_app_private_key: ${{ steps.getAppSecret.outputs.gha-app-private-key }}
+
+  getDestinationSecrets:
+    runs-on: pd-cluster
+    steps:
+      - name: Get github app id
+        uses: empowerplatform/empower-github/actions/get_keyvault_secrets@main
+        id: getAppId
+        with:
+          SECRETS: "gha-app-id-empowerplatform"
+          KEYVAULT_NAME: "empcentral-pd-kv"
+          KEYVAULT_CREDENTIALS: ${{ secrets.INTERNAL_SP_CREDENTIALS }} 
+
+      - name: Get github app private key
+        uses: empowerplatform/empower-github/actions/get_keyvault_secrets_multiline@main
+        id: getAppSecret
+        with:
+          SECRETS: "gha-app-private-key-empowerplatform"
+          KEYVAULT_NAME: "empcentral-pd-kv"
+          KEYVAULT_CREDENTIALS: ${{ secrets.INTERNAL_SP_CREDENTIALS }} 
+          
+    outputs:
+      gha_app_id: ${{ steps.getAppId.outputs.gha-app-id-empowerplatform }}   
+      gha_app_private_key: ${{ steps.getAppSecret.outputs.gha-app-private-key-empowerplatform }}
+
+  mirrorRepos:
+    needs: [ getSecrets, getDestinationSecrets ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate a token for the source organization
+        id: generate_source_token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ needs.getSecrets.outputs.gha_app_id }}
+          private-key: ${{ needs.getSecrets.outputs.gha_app_private_key }}
+
+      - name: Generate a token for the destination organization
+        id: generate_destination_token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ needs.getDestinationSecrets.outputs.gha_app_id }}
+          private-key: ${{ needs.getDestinationSecrets.outputs.gha_app_private_key }}
+          owner: empowerplatform
+
+      - name: Mirror repositories
+        uses: empowerplatform/empower-github/actions/mirror_repos@main
+        with:
+          repositoryName: ${{ github.event.repository.name }}
+          sourceOrganizationName: empowerplatform
+          sourceOrganizationToken: ${{ steps.generate_source_token.outputs.token }}
+          destinationOrganizationName: empowerplatform
+          destinationOrganizationToken: ${{ steps.generate_destination_token.outputs.token }}

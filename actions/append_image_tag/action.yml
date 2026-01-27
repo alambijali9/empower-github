@@ -1,0 +1,65 @@
+name: Append container image tag
+description: "Append container image tag"
+
+inputs:
+  registry:
+    description: "The host of the container registry."
+    required: true
+    default: "ghcr.io"
+  repository:
+    description: "The organization and name of the repository."
+    required: true
+  registry_username:
+    description: "The username to authenticate with the container registry."
+    required: true
+  registry_token:
+    description: "GitHub PAT with write permissions to source repository."
+    required: true
+  source_tag:
+    description: "The existing image tag to copy."
+    required: true
+    default: "alpha"
+  target_tag:
+    description: "The new tag to append to the image."
+    required: true
+    default: "qa"
+
+outputs:
+  full_target_tag: 
+    value: ${{ steps.append_tag.outputs.FULL_TARGET_TAG }}
+    description: "The new tag that was appended to the image."
+
+runs:
+  using: "composite"
+  steps:
+
+    - name: Login to Container Registry
+      uses: docker/login-action@v3.0.0
+      with:
+        registry: ${{ inputs.registry }}
+        username: ${{ inputs.registry_username }}
+        password: ${{ inputs.registry_token }}
+
+    - name: Append new tag to existing image
+      id: append_tag
+      run: |
+        FULL_TARGET_TAG="${{ inputs.registry }}/${{ inputs.repository }}:${{ inputs.target_tag }}"
+        
+        docker tag \
+          ${{ inputs.registry }}/${{ inputs.repository }}:${{ inputs.source_tag }} \
+          ${FULL_TARGET_TAG}
+
+        # output variable for downstream actions
+        echo "FULL_TARGET_TAG=${FULL_TARGET_TAG}" >> $GITHUB_OUTPUT
+      shell: bash
+
+    - name: Push new tag to container registry
+      id: push_tag
+      run: |
+        docker push \
+          ${{ steps.target_tag.outputs.FULL_TARGET_TAG }}
+      shell: bash
+
+
+
+

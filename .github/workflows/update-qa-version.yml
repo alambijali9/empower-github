@@ -1,0 +1,76 @@
+name: Update Client Deployment Version
+
+on:
+  workflow_call:
+    inputs:
+      filePath:
+        description: "Path to the deploy.yaml file"
+        type: string
+        required: true
+      repository:
+        description: "Application repository name"
+        type: string
+        required: true
+      version:
+        description: "Version to update in the deploy.yaml"
+        type: string
+        required: true
+      client:
+        description: "Client name (e.g., meso, capax)"
+        type: string
+        required: true
+    secrets:
+      githubToken:
+        description: "GitHub Token for authentication"
+        required: true
+
+jobs:
+  update_version:
+    name: Update Version for Selected Clients
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.client == 'capax' && 'qa' || null }}
+    steps:
+      - name: Checkout empower-tenant Repository
+        uses: actions/checkout@v3
+        with:
+          repository: empowerplatform/empower-tenant
+          ref: main  # Set the value to private branch for testing.
+          token: ${{ secrets.githubToken }}
+
+      - name: Set and Update Version Keys
+        run: |
+          declare -A REPO_VERSION_KEYS
+          REPO_VERSION_KEYS["empower-dataapi-service"]="dataApiVersion"
+          REPO_VERSION_KEYS["empower-coreapi-service"]="coreApiVersion"
+          REPO_VERSION_KEYS["empower-spark"]="empSparkVersion"
+          REPO_VERSION_KEYS["empower"]="databricksNotebooksVersion azDatafactoryVersion"
+          REPO_VERSION_KEYS["empower-ui"]="uiVersion"
+
+          REPO="${{ inputs.repository }}"
+          VERSION_KEYS=${REPO_VERSION_KEYS[$REPO]}
+
+          if [ -z "$VERSION_KEYS" ]; then
+            echo "Unknown repository: $REPO"
+            exit 1
+          fi
+
+          IFS=' ' read -r -a VERSION_KEYS_ARRAY <<< "$VERSION_KEYS"
+          FILE="${{ inputs.filePath }}"
+          VERSION="${{ inputs.version }}"
+
+          for VERSION_KEY in "${VERSION_KEYS_ARRAY[@]}"; do
+            echo "Updating $FILE with $VERSION_KEY: $VERSION"
+            sed -i "s/${VERSION_KEY}: \".*\"/${VERSION_KEY}: \"$VERSION\"/g" "$FILE"
+          done
+          echo "Updated File Content:"
+          cat "$FILE"
+
+      - name: Commit and Push Changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "${{ inputs.filePath }}"
+          COMMIT_MESSAGE="Update version to ${{ inputs.version }} for ${{ inputs.repository }} in ${{ inputs.filePath }}"
+          echo "Commit message: $COMMIT_MESSAGE"
+          git commit -m "$COMMIT_MESSAGE"
+          git push

@@ -1,0 +1,23 @@
+name: Trigger azdo Pipeline
+description: "deploy empower solution using client config"
+
+inputs:
+  targetEnvironment:
+    description: "cd, dv, in, qa,  sg, pd"
+    required: true
+  clientId:
+    description: "Client Id"
+    required: true
+    default: "CapaxGlobal"
+  azdoToken:
+    description: "azure pipeline token"
+    required: true
+runs:
+  using: "composite"
+  steps:
+  - uses: Azure/pipelines@be9ee62a4f434c7049e5729303d5eb2df8d0dc3d
+    with:
+      azure-devops-project-url: 'https://dev.azure.com/hsol-opic/Empower'
+      azure-pipeline-name: 'Main Pipeline' # name of the Azure pipeline to be triggered
+      azure-devops-token: '${{ inputs.azdoToken }}'
+      azure-pipeline-variables:  '{"env": "${{ inputs.targetEnvironment }}", "clientid": "${{ inputs.clientId }}"}' # optional stringified json

@@ -1,0 +1,14 @@
+name: Generic Pre-Build Workflow
+
+on:
+  workflow_call:
+    # No inputs at this time due laziness.  We probably should expose all the params from the child workflows.
+
+
+# This workflow requires permission to edit pull requests.
+# These permissions MUST include everything needed by the children.
+permissions:
+  pull-requests: write
+
+jobs:
+  # TODO

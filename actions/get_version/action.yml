@@ -1,0 +1,143 @@
+name: Get Version
+description: "get version based on gitversion plugin"
+
+inputs:
+  git_version_configpath:
+    description: "Path to the gitversion file."
+    default: 'GitVersion.yml'
+    required: false
+
+  set_git_version_tag:
+    description: "Should this build be tagged? String: true or false"
+    default: 'true'
+    required: false
+
+  git_version_tagprefix:
+    description: “tag prefix for gitversion”
+    default: ''
+    required: false
+
+
+outputs:
+  major:
+    description: ''
+    value: ${{ steps.gitversion.outputs.major }}
+  minor:
+    description: ''
+    value: ${{ steps.gitversion.outputs.minor }}
+  patch:
+    description: ''
+    value: ${{ steps.gitversion.outputs.patch }}
+  preReleaseTag:
+    description: ''
+    value: ${{ steps.gitversion.outputs.preReleaseTag }}
+  preReleaseTagWithDash:
+    description: ''
+    value: ${{ steps.gitversion.outputs.preReleaseTagWithDash }}
+  preReleaseLabel:
+    description: ''
+    value: ${{ steps.gitversion.outputs.preReleaseLabel }}
+  preReleaseNumber:
+    description: ''
+    value: ${{ steps.gitversion.outputs.preReleaseNumber }}
+  weightedPreReleaseNumber:
+    description: ''
+    value: ${{ steps.gitversion.outputs.weightedPreReleaseNumber }}
+  buildMetaData:
+    description: ''
+    value: ${{ steps.gitversion.outputs.buildMetaData }}
+  buildMetaDataPadded:
+    description: ''
+    value: ${{ steps.gitversion.outputs.buildMetaDataPadded }}
+  fullBuildMetaData:
+    description: ''
+    value: ${{ steps.gitversion.outputs.fullBuildMetaData }}
+  majorMinorPatch:
+    description: ''
+    value: ${{ steps.gitversion.outputs.majorMinorPatch }}
+  semVer:
+    description: ''
+    value: ${{ steps.gitversion.outputs.semVer }}
+  legacySemVer:
+    description: ''
+    value: ${{ steps.gitversion.outputs.legacySemVer }}
+  legacySemVerPadded:
+    description: ''
+    value: ${{ steps.gitversion.outputs.legacySemVerPadded }}
+  assemblySemVer:
+    description: ''
+    value: ${{ steps.gitversion.outputs.assemblySemVer }}
+  assemblySemFileVer:
+    description: ''
+    value: ${{ steps.gitversion.outputs.assemblySemFileVer }}
+  fullSemVer:
+    description: ''
+    value: ${{ steps.gitversion.outputs.fullSemVer }}
+  informationalVersion:
+    description: ''
+    value: ${{ steps.gitversion.outputs.informationalVersion }}
+  branchName:
+    description: ''
+    value: ${{ steps.gitversion.outputs.branchName }}
+  escapedBranchName:
+    description: ''
+    value: ${{ steps.gitversion.outputs.escapedBranchName }}
+  sha:
+    description: ''
+    value: ${{ steps.gitversion.outputs.sha }}
+  shortSha:
+    description: ''
+    value: ${{ steps.gitversion.outputs.shortSha }}
+  nuGetVersionV2:
+    description: ''
+    value: ${{ steps.gitversion.outputs.nuGetVersionV2 }}
+  nuGetVersion:
+    description: ''
+    value: ${{ steps.gitversion.outputs.nuGetVersion }}
+  nuGetPreReleaseTagV2:
+    description: ''
+    value: ${{ steps.gitversion.outputs.nuGetPreReleaseTagV2 }}
+  nuGetPreReleaseTag:
+    description: ''
+    value: ${{ steps.gitversion.outputs.nuGetPreReleaseTag }}
+  versionSourceSha:
+    description: ''
+    value: ${{ steps.gitversion.outputs.versionSourceSha }}
+  commitsSinceVersionSource:
+    description: ''
+    value: ${{ steps.gitversion.outputs.commitsSinceVersionSource }}
+  commitsSinceVersionSourcePadded:
+    description: ''
+    value: ${{ steps.gitversion.outputs.commitsSinceVersionSourcePadded }}
+  uncommittedChanges:
+    description: ''
+    value: ${{ steps.gitversion.outputs.uncommittedChanges }}
+  commitDate:
+    description: ''
+    value: ${{ steps.gitversion.outputs.commitDate }}
+
+runs:
+  using: "composite"
+  steps:
+ 
+  - name: Install GitVersion
+    uses: gittools/actions/gitversion/setup@v0.11.0
+    with:
+      versionSpec: '5.x'
+        
+  - name: Determine Version
+    id:   gitversion
+    uses: gittools/actions/gitversion/execute@v0.11.0
+    with:
+      useConfigFile: true
+      configFilePath: ${{ inputs.git_version_configpath }}
+      additionalArguments: '/diag'
+
+  - name: Tag branch wih version
+    if: ${{ inputs.set_git_version_tag == 'true' }}
+    uses: rickstaa/action-create-tag@v1.5.0
+    with:
+      tag: '${{ inputs.git_version_tagprefix }}${{ env.GitVersion_SemVer }}'
+      force_push_tag: "true"
+      # --no-verify which means we want to ignore git hooks which might be in package.json
+      no_verify_tag: "true"

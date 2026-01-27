@@ -1,0 +1,37 @@
+name: Delete old packages
+description: "Delete old versions of the packages in the GitHub package registry"
+
+inputs:
+  GITHUB_TOKEN:
+    description: "GitHub registry token"
+    required: true
+  DRY_RUN:
+    description: "If the action should only print what it would do"
+    required: false
+    default: "false"
+  ORGANIZATION:
+    description: "Organization containing the packages"
+    required: false
+    default: "empowerplatform"
+  VERSION_PATTERN:
+    description: "Regex pattern of the versions"
+    required: true
+  NAMES:
+    description: "Names of the packages"
+    required: true
+  KEEP:
+    description: "Number of versions to exclude from deletions"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - uses: smartsquaregmbh/delete-old-packages@v0.6.0
+      with:
+        token: ${{ inputs.GITHUB_TOKEN }}
+        dry-run: ${{ inputs.DRY_RUN }}
+        organization: ${{ inputs.ORGANIZATION }}
+        version-pattern: ${{ inputs.VERSION_PATTERN }}
+        names: ${{ inputs.NAMES }}
+        keep: ${{ inputs.KEEP }}
+        type: container

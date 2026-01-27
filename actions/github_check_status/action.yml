@@ -1,0 +1,27 @@
+name: Check Status
+description: "github check status"
+
+inputs:
+  GITHUB_TOKEN:
+    description: "getting token"
+    required: true
+  RESPONSE:
+    description: "check status value"
+    required: true
+  STEP_NAME:
+    description: "check status message"
+    required: true
+    
+
+runs:
+  using: "composite"
+  steps:
+    - name: Check Status
+      uses: LouisBrunner/checks-action@v1.5.0
+      id: check_status
+      with:
+        conclusion: ${{ inputs.RESPONSE }}
+        name: "${{ inputs.STEP_NAME }}"
+        output: |
+          {"summary": "${{ inputs.STEP_NAME }} Status: ${{ inputs.RESPONSE }}" }
+        token: ${{ inputs.GITHUB_TOKEN }}

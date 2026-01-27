@@ -1,0 +1,9 @@
+options:
+  organization: hitachisolutions
+  hostname: https://insights.fairwinds.com
+  baseBranch: $BASE_BRANCH
+
+# These images will be scanned for vulnerabilities
+images:
+  docker:
+    - $IMAGE_TO_SCAN:$GITVERSION_SEMVER

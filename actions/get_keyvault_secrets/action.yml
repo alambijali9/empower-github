@@ -1,0 +1,25 @@
+name: Check Status
+description: "github check status"
+
+inputs:
+  SECRETS:
+    description: "comma-separated list of secrets to retrieve"
+    required: true
+  KEYVAULT_NAME:
+    description: "name of the keyvault"
+    required: true
+  KEYVAULT_CREDENTIALS:
+    description: "keyvault credentials"
+    required: true
+  INSTALL_AZ_CLI:
+    description: "Whether to install Az CLI to the runner. Self-hosted runner doesn't contain it"
+    required: false
+    default: false
+
+runs:
+  using: 'docker'
+  image: 'Dockerfile'
+  args:
+    - ${{ inputs.SECRETS }}
+    - ${{ inputs.KEYVAULT_NAME }}
+    - ${{ inputs.KEYVAULT_CREDENTIALS }}

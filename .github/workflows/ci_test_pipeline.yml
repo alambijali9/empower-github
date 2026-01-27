@@ -1,0 +1,20 @@
+name: "Test pipeline"
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ci_test_pipeline.yml'
+
+jobs:
+  run:
+    name: "Test Job"
+    runs-on: pd-cluster # dv-cluster - for runners inside empcentral-dv-aks, pd-cluster - for runners inside empcentral-pd-aks, in-cluster - inside any cluster, where ARC set up
+    steps:
+      - name: Get keyvault secrets
+        uses: empowerplatform/empower-github/actions/get_keyvault_secrets@main
+        id: getSecret
+        with:
+          SECRETS: "gha-ghcr-docker-token"
+          KEYVAULT_NAME: "empcentral-pd-kv"
+          KEYVAULT_CREDENTIALS: ${{ secrets.INTERNAL_SP_CREDENTIALS }}

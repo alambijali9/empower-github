@@ -1,0 +1,45 @@
+name: Push Api Docker Image 
+description: "build and push image to docker repository"
+
+inputs:
+  api_version:
+    description: "api version"
+    required: true
+  registry:
+    description: "registry name"
+    required: true
+  registry_user:
+    description: "registry user"
+    required: true
+  registry_token:
+    description: "registry token"
+    required: true
+  dockerfile:
+    description: "docker file in the docker_builds folder"
+    required: true
+    default: "Dockerfile.api"
+  build_args:
+    description: "list of build-args"
+    required: false
+  image_name:
+    description: "image name"
+    required: true
+    default: "empower-api"
+  add_latest:
+    description: "add 'latest' tag"
+    required: true
+    default: "false"
+runs:
+  using: "composite"
+  steps:
+  - uses: mr-smithers-excellent/docker-build-push@v6
+    name: Build & Push Docker image
+    with:
+      image: ${{ inputs.image_name }}
+      tags: ${{ format('{0}{1}',inputs.api_version , inputs.add_latest && ', latest') }}
+      addLatest: ${{ inputs.add_latest }}
+      registry: ${{ inputs.registry }}
+      dockerfile: docker_builds/${{ inputs.dockerfile }}
+      username: ${{ inputs.registry_user }}
+      password: ${{ inputs.registry_token }}
+      buildArgs: ${{ inputs.build_args }}

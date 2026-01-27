@@ -1,0 +1,38 @@
+
+name: Mirror Repos
+description: "Mirror two repositories across different GitHub Organizations"
+
+inputs:
+  repositoryName:
+    description: "The name of the repository to mirror."
+    required: true
+  sourceOrganizationName:
+    description: "The source GitHub organization name."
+    required: true
+    default: "empowerplatform"
+  sourceOrganizationToken:
+    description: "GitHub PAT with read permissions to source repository."
+    required: true
+  destinationOrganizationName:
+    description: "The destination GitHub organization name."
+    required: true
+    default: "empowerplatform"
+  destinationOrganizationToken:
+    description: "GitHub PAT with write permissions to destination repository."
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Add the action's path to the runner system path
+      run: echo "${{ github.action_path }}/scripts" >> $GITHUB_PATH
+      shell: bash
+
+    - name: Create destination repository, if it does not exist
+      run: |
+        copy-repository.sh "${{ inputs.sourceOrganizationName }}" "${{ inputs.repositoryName }}" "${{ inputs.destinationOrganizationName }}" 
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.sourceOrganizationToken }}
+        SOURCE_ORGANIZATION_TOKEN: ${{ inputs.sourceOrganizationToken }}
+        DESTINATION_ORGANIZATION_TOKEN: ${{ inputs.destinationOrganizationToken }}

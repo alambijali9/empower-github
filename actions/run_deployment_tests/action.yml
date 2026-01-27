@@ -1,0 +1,92 @@
+name: 'Run deployment tests'
+description: 'Module to run deployment tests'
+
+inputs:
+  app_repo:
+    description: 'App repository'
+    required: true
+  app_ref:
+    description: 'App ref name'
+    required: true
+  app_run_id:
+    description: 'App run id'
+    required: true
+  app_version:
+    description: 'App version'
+    required: true
+  gh_token:
+    description: 'GitHub token'
+    required: true
+  workflow_name:
+    description: 'Workflow name'
+    required: false
+    default: 'ci_run_deployment_tests.yml'
+  workflow_repo:
+    description: 'Workflow repo'
+    required: false
+    default: 'empowerplatform/empower-integrationtests'
+  workflow_ref:
+    description: 'Workflow ref'
+    required: false
+    default: 'development'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: 'CLI login'
+      id: gh_cli_login
+      shell: bash
+      run: |
+        echo "${{ inputs.gh_token }}" | gh auth login --with-token
+        gh auth status
+
+    - name: 'View app deployment run'
+      shell: bash
+      run: |
+        gh run view "${{ inputs.app_run_id }}" --repo "${{ inputs.app_repo }}"
+
+    - name: 'Run deployment tests workflow'
+      shell: bash
+      run: |
+        echo "UTC_NOW=$(date --utc '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
+        inputs='{"app_repo": "${{ inputs.app_repo }}", "app_ref": "${{ inputs.app_ref }}", "app_run_id": "${{ inputs.app_run_id }}", "app_version": "${{ inputs.app_version }}"}'
+        echo $inputs | gh workflow run "${{ inputs.workflow_name }}" \
+        --ref "${{ inputs.workflow_ref }}" \
+        --repo "${{ inputs.workflow_repo }}" \
+        --json
+
+    - name: 'Get deployment tests workflow run id'
+      shell: bash
+      run: |
+        sleep 5s
+        run_id=$(gh run list \
+        --workflow "${{ inputs.workflow_name }}" \
+        --repo "${{ inputs.workflow_repo }}" \
+        --branch "${{ inputs.workflow_ref }}" \
+        --event "workflow_dispatch" \
+        --limit 1 \
+        --created ">=${{ env.UTC_NOW }}" \
+        --json "databaseId" \
+        --jq ".[0].databaseId")
+        echo "RUN_ID=$run_id" >> "$GITHUB_ENV"
+
+    - name: 'View deployment tests run'
+      shell: bash
+      run: |
+        if [[ "${{ env.RUN_ID }}" != "" ]]
+        then
+          run_name=$(gh run view "${{ env.RUN_ID }}" --repo "${{ inputs.workflow_repo }}" --json "name" --jq ".name")
+          run_number=$(gh run view "${{ env.RUN_ID }}" --repo "${{ inputs.workflow_repo }}" --json "number" --jq ".number")
+          run_url=$(gh run view "${{ env.RUN_ID }}" --repo "${{ inputs.workflow_repo }}" --json "url" --jq ".url")
+          echo "### Run of \`$run_name\` workflow [#$run_number]($run_url) was created." >> "$GITHUB_STEP_SUMMARY"
+        else
+          run_name="Deployment Tests - Empower Services"
+          run_url="https://github.com/${{ inputs.workflow_repo }}/actions/workflows/${{ inputs.workflow_name }}"
+          echo "### Run of [$run_name]($run_url) workflow was created." >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: 'CLI logout'
+      if: ${{ steps.gh_cli_login.outcome == 'success' }}
+      shell: bash
+      run: |
+        gh auth logout

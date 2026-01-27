@@ -1,0 +1,84 @@
+name: Generic Post-Build Workflow
+
+on:
+  workflow_call:
+    inputs:
+      gitversion-semVer:
+        default: ''
+        type: string
+      package-name:
+        default: 'none'
+        type: string
+      github-registry:
+        default: 'none'
+        type: string
+      git-base-branch:
+        default: 'development'
+        type: string
+
+# This workflow requires permission to edit pull requests.
+# These permissions MUST include everything needed by the children.
+permissions:
+  checks: write
+  pull-requests: write # Required for labeling
+  issues: write # Required for labeling
+  contents: write # Required to auto-close the PR
+  packages: read
+  repository-projects: write # Required for dependabot
+  actions: read
+  security-events: write # Required for dependabot
+  statuses: write
+
+# We need to control concurrently ESPECIALLY since we have auto-approval workflows.
+# Essentially, if we are on main, we want to always build every commit, else if we are not, we want to cancel builds
+# in progress on a branch if a new commit rolls in.  (Like if dependabot is running a bunch of minor version updates,
+# or if a human comes in and edits a PR.  We disregard the current tests and restart.
+concurrency:
+  # Here we need to decide which builds are duplicative.
+  # If we are on main -- each commit SHA is built. Else we group that branch.
+  group: ${{ github.ref == 'refs/heads/main' && format('ci-{0}-master-{1}', 'post_build', github.sha) || format('ci-{0}-{1}', 'post_build', github.ref) }}
+  # Stop any old builds if a new one rolls in.
+  cancel-in-progress: true
+  # If we need even more concurrency control we can look at https://github.com/marketplace/actions/skip-duplicate-actions
+  # however it does not appear to be needed with any of our workflows since the OOB function does what we need.
+
+
+jobs:
+  #call-pr-and-push-checks:
+  #  if: (
+  #   !(github.event_name == 'pull_request_target' && github.event.pull_request.merged == false)
+  #  )
+  #  uses:
+
+  # Run the standard automerge checks, the workflow will only run on PRs BEFORE they close
+  auto-merge-checks:
+
+    # (1) Fire when we are doing pull_request_target and it wasn't closed.
+    # (2) Same with pull_request
+    uses: empowerplatform/empower-github/.github/workflows/auto-merge.yml@main
+    secrets: inherit
+
+  package-checks:
+
+    # If we have a package name, we run security scans.
+    if: ${{ inputs.package-name != 'none' && inputs.github-registry != 'none' && inputs.gitversion-semVer != '' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.merged == true))}}
+
+    runs-on: ubuntu-latest
+    steps:
+      # Grab the fairwinds-insight.yaml file
+      - uses: actions/checkout@master
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          # We need all history for fairwinds
+          fetch-depth: 0
+
+      # Login to the container registry used by the repo
+      - name: Login to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ inputs.github-registry }}
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+

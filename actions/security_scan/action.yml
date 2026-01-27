@@ -1,0 +1,166 @@
+name: Security Audit
+description: Unified security scanning action (SonarQube, TruffleHog, Trivy)
+
+inputs:
+  sonar-token:
+    description: SonarQube authentication token
+    required: true
+  sonar-host-url:
+    description: SonarQube host URL
+    required: true
+  fail-on-secrets:
+    description: Fail workflow if secrets are detected
+    required: false
+    default: 'true'
+  fail-on-quality-gate:
+    description: Fail workflow if SonarQube quality gate fails
+    required: false
+    default: 'false'
+  image-tag:
+    description: Docker image tag for Trivy scan
+    required: true
+  trivy-severity:
+    description: Trivy severity levels to report
+    required: false
+    default: 'CRITICAL,HIGH'
+  sonar-python-coverage-report-paths:
+    description: Path to Python coverage report (overrides sonar-project.properties)
+    required: false
+    default: ''
+
+outputs:
+  sonarqube-status:
+    description: SonarQube scan status
+    value: ${{ steps.sonar-result.outputs.status }}
+  quality-gate-status:
+    description: SonarQube Quality Gate status (PASSED, WARN, or FAILED)
+    value: ${{ steps.sonarqube-quality-gate-check.outputs.quality-gate-status }}
+  trufflehog-status:
+    description: TruffleHog scan status
+    value: ${{ steps.trufflehog-result.outputs.status }}
+  trivy-status:
+    description: Trivy scan status
+    value: ${{ steps.trivy-result.outputs.status }}
+
+runs:
+  using: composite
+  steps:
+    # ========== SONARQUBE SCAN ==========
+    - name: Run SonarQube Scan
+      id: sonar-scan
+      uses: SonarSource/sonarqube-scan-action@master 
+      with:
+        args: >
+          ${{ github.event_name == 'pull_request' && format('-Dsonar.pullrequest.key={0} -Dsonar.pullrequest.branch={1} -Dsonar.pullrequest.base={2} -Dsonar.scm.revision={3}', github.event.pull_request.number, github.event.pull_request.head.ref, github.event.pull_request.base.ref, github.event.pull_request.head.sha) || '' }}
+          ${{ inputs.sonar-python-coverage-report-paths != '' && format('-Dsonar.python.coverage.reportPaths={0}', inputs.sonar-python-coverage-report-paths) || '' }}
+      env:
+        SONAR_TOKEN: ${{ inputs.sonar-token }}
+        SONAR_HOST_URL: ${{ inputs.sonar-host-url }}
+      continue-on-error: true
+
+    - name: Set SonarQube Output
+      id: sonar-result
+      shell: bash
+      run: echo "status=${{ steps.sonar-scan.outcome }}" >> $GITHUB_OUTPUT
+
+    - name: SonarQube Quality Gate Check
+      id: sonarqube-quality-gate-check
+      uses: sonarsource/sonarqube-quality-gate-action@master
+      with:
+        pollingTimeoutSec: 600
+      env:
+        SONAR_TOKEN: ${{ inputs.sonar-token }}
+        SONAR_HOST_URL: ${{ inputs.sonar-host-url }}
+      continue-on-error: true
+
+    - name: Fail on Quality Gate (if enabled)
+      if: inputs.fail-on-quality-gate == 'true' && steps.sonarqube-quality-gate-check.outputs.quality-gate-status == 'FAILED'
+      shell: bash
+      run: |
+        echo "❌ SonarQube Quality Gate Failed"
+        exit 1
+
+    # ========== TRIVY SCAN ==========
+    - name: Scan Docker image with Trivy
+      uses: aquasecurity/trivy-action@0.24.0
+      with:
+        image-ref: ${{ inputs.image-tag }}
+        format: 'table'
+        scan-type: image
+        ignore-unfixed: true
+        vuln-type: 'library'
+        severity: ${{ inputs.trivy-severity }}
+        output: 'trivy-result.txt'
+      continue-on-error: true
+
+    - name: Format Trivy Scan Result
+      shell: bash
+      run: |
+        if [ -s trivy-result.txt ]; then
+          echo -e "## 🐳 Container Vulnerabilities (${{ inputs.trivy-severity }})\n<details><summary>Details</summary>\n\n\`\`\`\n$(cat trivy-result.txt)\n\`\`\`\n</details>" > formatted-trivy-result.md
+        else
+          echo -e "## 🐳 Container Vulnerability Scan\n✅ No ${{ inputs.trivy-severity }} vulnerabilities detected." > formatted-trivy-result.md
+        fi
+
+    - name: Set Trivy Output
+      id: trivy-result
+      shell: bash
+      run: echo "status=success" >> $GITHUB_OUTPUT
+
+    - name: Comment PR with Trivy results
+      if: always() && github.event_name == 'pull_request'
+      uses: marocchino/sticky-pull-request-comment@v2
+      continue-on-error: true
+      with:
+        recreate: true
+        path: formatted-trivy-result.md
+        header: security-audit-trivy
+
+    - name: Add Trivy results to workflow summary
+      if: always() && github.event_name == 'push'
+      shell: bash
+      run: |
+        cat formatted-trivy-result.md >> $GITHUB_STEP_SUMMARY
+
+    # ========== TRUFFLEHOG SCAN ==========
+    - name: Run TruffleHog Secret Scan
+      id: trufflehog
+      uses: trufflesecurity/trufflehog@main
+      continue-on-error: true
+      with:
+        base: ${{ github.event.pull_request.base.sha || '' }}
+        head: ${{ github.event.pull_request.head.sha || '' }}
+        extra_args: --debug
+
+    - name: Set TruffleHog Output
+      id: trufflehog-result
+      shell: bash
+      run: echo "status=${{ steps.trufflehog.outcome }}" >> $GITHUB_OUTPUT
+
+    - name: Comment PR with Secret Scan Results
+      if: always() && github.event_name == 'pull_request'
+      uses: marocchino/sticky-pull-request-comment@v2
+      continue-on-error: true
+      with:
+        recreate: true
+        header: security-audit-secrets
+        message: |
+          ${{ steps.trufflehog.outcome == 'failure' && '🚨 **⛔ Secrets Detected!** Please review and remove them immediately.' || '✅ **Secret Scan Passed** - No secrets detected.' }}
+          
+          View details in [workflow logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+
+    - name: Fail on Secrets (Strict Security)
+      if: steps.trufflehog.outcome == 'failure' && inputs.fail-on-secrets == 'true'
+      shell: bash
+      run: |
+        echo "❌ Secrets detected in PR. This is a strict security requirement."
+        exit 1
+
+    - name: Add Secret Scan results to workflow summary
+      if: always() && github.event_name == 'push'
+      shell: bash
+      run: |
+        cat << 'EOF' >> $GITHUB_STEP_SUMMARY
+        ## 🔐 Secret Scan Results
+        ${{ steps.trufflehog.outcome == 'failure' && '🚨 **⛔ Secrets Detected!** Please review [workflow logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).' || '✅ **Secret Scan Passed** - No secrets detected.' }}
+        EOF

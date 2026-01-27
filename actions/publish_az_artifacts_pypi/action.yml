@@ -1,0 +1,139 @@
+name: Get Version
+description: "get version based on gitversion plugin"
+
+inputs:
+  PYPI_USERNAME:
+    description: "username or SP client id to login to azure artifacts"
+    required: true
+  PYPI_PASSWORD:
+    description: "user password or SP access token to login to azure artifacts"
+    required: true
+  ARTIFACTS_ORG:
+    description: "organization name of azure artifacts"
+    required: false
+    default: hsol-opic
+  ARTIFACTS_PROJECT:
+    description: "project name of azure artifacts"
+    required: false
+    default: Empower
+  ARTIFACTS_FEED:
+    description: "feed name of azure artifacts"
+    required: false
+    default: empower-packages
+  WORKING_DIRECTORY:
+    description: "working directory for a package"
+    required: true
+  GIT_VERSION_CONFIGPATH:
+    description: "path to gitversion config file"
+    required: false
+    default: GitVersion.yml
+  GIT_VERSION_TAGPREFIX:
+    description: "tag prefix for gitversion"
+    required: false
+    default: ""
+  PYTHON_VERSION:
+    description: "Python version for building packages"
+    required: false
+    default: "3.11"
+
+outputs:
+  pypi_sem_ver:
+    description: ""
+    value: ${{ steps.getversion.outputs.semVer }}
+  pkg_ver:
+    description: "published package version"
+    value: ${{ steps.publish.outputs.pkg_ver }}
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.PYTHON_VERSION }}
+
+    #----------------------------------------------
+    #  -----  install & configure poetry  -----
+    #----------------------------------------------
+    - name: Install Poetry
+      uses: snok/install-poetry@v1
+      with:
+        virtualenvs-create: true
+        virtualenvs-in-project: true
+    #----------------------------------------------
+    #       load cached venv if cache exists
+    #----------------------------------------------
+    - name: Load cached venv
+      id: cached-poetry-dependencies
+      uses: actions/cache@v4
+      with:
+        path: .venv
+        key: venv-${{ runner.os }}-${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('**/poetry.lock') }}
+    #----------------------------------------------
+    # install dependencies if cache does not exist
+    #----------------------------------------------
+    - name: Install dependencies
+      if: steps.cached-poetry-dependencies.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ inputs.WORKING_DIRECTORY }}
+      run: poetry install --no-interaction --no-root
+    #----------------------------------------------
+    # install your root project, if required
+    #----------------------------------------------
+    - name: Install library
+      shell: bash
+      working-directory: ${{ inputs.WORKING_DIRECTORY }}
+      run: poetry install --no-interaction --no-ansi --without dev -vvv
+
+    - name: Install pep440
+      shell: bash
+      working-directory: ${{ inputs.WORKING_DIRECTORY }}
+      run: pip install pep440
+
+    - name: Get Version Tag
+      id: getversion
+      uses: empowerplatform/empower-github/actions/get_version@main
+      with:
+        git_version_configpath: ${{ inputs.GIT_VERSION_CONFIGPATH }}
+        git_version_tagprefix: ${{ inputs.GIT_VERSION_TAGPREFIX }}
+
+    - uses: jannekem/run-python-script-action@v1
+      with:
+        script: |
+          import os
+          import re
+          env_file = os.getenv('GITHUB_ENV')
+          version = "${{ steps.getversion.outputs.major }}.${{ steps.getversion.outputs.minor }}.${{ steps.getversion.outputs.patch}}"
+          branch_name = "${{ steps.getversion.outputs.escapedBranchName }}"
+
+          if not branch_name.startswith('release'):
+              if branch_name == "main":
+                  version += "rc${{ steps.getversion.outputs.preReleaseNumber }}"
+              elif branch_name == "development":
+                  version += "b${{ steps.getversion.outputs.preReleaseNumber }}" 
+              elif branch_name == "in":
+                  version += "a${{ steps.getversion.outputs.preReleaseNumber }}" 
+              else:
+                  ticket_no = ''.join(re.findall(r'\d+', "${{ steps.getversion.outputs.escapedBranchName }}"))
+                  if ticket_no:
+                      ticket_no = int(ticket_no)
+                  else:
+                      ticket_no = 999999999
+                  version += f"a{ticket_no}.dev${{ steps.getversion.outputs.preReleaseNumber }}"
+              
+          with open(env_file, "a") as myfile:
+              myfile.write(f"GIT_VER={version}")
+
+    - name: publish package
+      id: publish
+      shell: bash
+      working-directory: ${{ inputs.WORKING_DIRECTORY }}
+      run: |
+        PYPI_VERSION_LINE="version = '${{ env.GIT_VER }}'"
+        sed -i "3s/.*/$PYPI_VERSION_LINE/" pyproject.toml
+        poetry build --format wheel -vvv -o dist
+        pip install twine
+        twine upload --repository-url https://pkgs.dev.azure.com/${{ inputs.ARTIFACTS_ORG }}/${{ inputs.ARTIFACTS_PROJECT }}/_packaging/${{ inputs.ARTIFACTS_FEED }}/pypi/upload/ --disable-progress-bar --verbose --non-interactive dist/*.whl
+        echo "pkg_ver=${{ env.GIT_VER }}" >> $GITHUB_OUTPUT
+      env:
+        TWINE_USERNAME: ${{ inputs.PYPI_USERNAME }}
+        TWINE_PASSWORD: ${{ inputs.PYPI_PASSWORD }}

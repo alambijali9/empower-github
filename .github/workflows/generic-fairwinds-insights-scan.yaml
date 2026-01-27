@@ -1,0 +1,77 @@
+name: Fairwinds Scan
+on:
+  workflow_call:
+    inputs:
+      IMAGE_TO_SCAN:
+        type: string
+        required: true
+      BASE_BRANCH:
+        type: string
+        required: true
+        default: main
+      gitversion-semVer:
+        default: ''
+        type: string
+    secrets:
+      SHARED_ACTIONS_PAT:
+        required: true
+        
+jobs:
+  merge-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/checkout@v3
+        with:
+          repository: empowerplatform/empower-github
+          ref: main
+          path: custom-actions
+          token: ${{ secrets.SHARED_ACTIONS_PAT }}
+
+      - name: Check files
+        run: |
+          pwd
+          ls
+          git branch -r
+          ls /home/runner/work/
+          cp ./custom-actions/fairwinds-insights.yaml .
+          cat fairwinds-insights.yaml
+        shell: bash
+          
+      - name: Login to Container Registry
+        uses: docker/login-action@v2
+        with:
+          registry: 'ghcr.io'
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          
+#       - name: Set environment variables
+#         id: set_env
+#         run: |
+#           echo "IMAGE_TAG=$(docker images --format='{{.Tag}}' ghcr.io/empowerplatform/empower-ui | head -1)" >> $GITHUB_ENV
+#           docker images --format='{{.Tag}}' ghcr.io/empowerplatform/empower-ui | head -1
+          
+#       - name: Set environment variables
+#         id: set_rel_ver
+#         run: |
+#           echo "IMAGE_TAG=`echo $(git describe --tags --abbrev=0)`" >> $GITHUB_ENV
+  
+#       - uses: shrink/actions-docker-latest-image@v1
+#         continue-on-error: true
+#         id: latest
+#         with:
+#           repository: 'ghcr.io/empowerplatform/empower-ui'
+          
+      - name: Fairwinds Insights
+        env:
+          FAIRWINDS_TOKEN: ${{ secrets.FAIRWINDS_TOKEN }}
+          IMAGE_TO_SCAN: ${{ inputs.IMAGE_TO_SCAN }}
+          GITVERSION_SEMVER: ${{ inputs.gitversion-semVer }}
+          BASE_BRANCH: ${{ inputs.BASE_BRANCH }}
+        run: |
+          curl -L https://insights.fairwinds.com/v0/insights-ci-2.1.0.sh > insights-ci.sh
+          echo "c7f9e6d6120998ea517419ce4e3de7039af3991ccb3392271dd91754b300d5e2 *insights-ci.sh" | shasum -a 256 --check
+          chmod +x insights-ci.sh
+          ./insights-ci.sh

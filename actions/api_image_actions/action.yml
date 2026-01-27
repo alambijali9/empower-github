@@ -1,0 +1,63 @@
+name: Api Docker Image 
+description: "module to push api image to github and azure"
+
+inputs:
+  api_version:
+    description: "api version"
+    required: true
+  gh_registry:
+    description: "gh registry token"
+    required: true
+    default: ghcr.io
+  gh_registry_token:
+    description: "gh registry token"
+    required: true
+  az_registry:
+    description: "azure registry name"
+    required: true
+    default: whizbangdockerregistry
+  az_registry_token:
+    description: "acr registry token"
+    required: true
+  add_latest:
+    description: "add 'latest' tag"
+    required: true
+    default: "false"
+  build_args:
+    description: "list of build-args"
+    required: false
+runs:
+  using: "composite"
+  steps:
+    - name: Build and Push API Image to github 
+      uses: empowerplatform/empower-github/actions/image_actions@main
+      with:
+          api_version: ${{ inputs.api_version }} 
+          registry: ${{ inputs.gh_registry }}
+          registry_user: ${{ github.actor }}
+          registry_token: ${{ inputs.gh_registry_token }}
+          dockerfile: "Dockerfile.api"
+          add_latest: ${{ inputs.add_latest }}
+          image_name: "empower-api"
+          build_args: ${{ inputs.build_args }}
+          
+    - name: Login to Azure Container Registry
+      uses: docker/login-action@v1
+      with:
+        registry: ${{ inputs.az_registry }}.azurecr.io
+        username: ${{ inputs.az_registry }}
+        password: ${{ inputs.az_registry_token }}
+        
+    - name: check if deploy to azure
+      env:
+        FQ_IMAGE: "${{ inputs.gh_registry }}/empowerplatform/empower-api:${{ inputs.api_version }}"
+      run: |
+        docker images
+        docker tag "${FQ_IMAGE}" "${{ inputs.az_registry }}.azurecr.io/empower-api:${{ inputs.api_version }}" 
+        docker push "${{ inputs.az_registry }}.azurecr.io/empower-api:${{ inputs.api_version }}"
+        if [[ "${{inputs.add_latest}}" != "false" ]]; then
+           docker tag "${FQ_IMAGE}" "${{ inputs.az_registry }}.azurecr.io/empower-api:latest"
+           docker push "${{ inputs.az_registry }}.azurecr.io/empower-api:latest"
+        fi
+        exit 0
+      shell: bash

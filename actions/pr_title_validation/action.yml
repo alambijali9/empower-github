@@ -1,0 +1,46 @@
+name: PR Title Validation
+description: "Pull request title validation"
+
+inputs:
+  regex:
+    description: "regular expression"
+    required: false
+    default: 'AB#\d{5}'
+  allowed_prefixes:
+    description: "allowed prefixes"
+    required: false
+    default: 'feature,fix,add,cut,make,refactor,reformat,optimise,document,revert,update,implement'
+  disallowed_prefixes:
+    description: "disallowed prefixes"
+    required: false
+    default: 'users/'
+  prefix_case_sensitive:
+    description: "prefix case sensitive"
+    required: false
+    default: false
+    type: bool
+  min_length:
+    description: "min length"
+    required: false
+    type: number
+    default: 10
+  max_length:
+    description: "max length"
+    required: false
+    type: number
+    default: 100
+  github_token:
+    description: "github token"
+    required: true
+runs:
+  using: "composite"
+  steps:
+  - uses: deepakputhraya/action-pr-title@master
+    with:
+      regex: ${{ inputs.regex }} # Regex the title should match.
+      allowed_prefixes: ${{ inputs.allowed_prefixes }}  # title should start with the given prefix
+      disallowed_prefixes: ${{ inputs.disallowed_prefixes }} # title should not start with the given prefix
+      prefix_case_sensitive: ${{ inputs.prefix_case_sensitive }} # title prefix are case insensitive
+      min_length: ${{ inputs.min_length }} # Min length of the title
+      max_length: ${{ inputs.max_length }}# Max length of the title
+      github_token: ${{ inputs.github_token }} # Default: ${{ github.token }}

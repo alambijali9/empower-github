@@ -1,0 +1,94 @@
+name: Run and report integration tests
+description: "Module to run and report integration tests"
+
+inputs:
+  COMMAND_TO_RUN_TESTS:
+    description: "Command(s) to run inside Docker image with tests"
+    required: true
+  GHCR_PULL_TOKEN:
+    description: "GitHub container registry token"
+    required: true
+  MS_TEAMS_NOTIFICATION_WEBHOOK:
+    description: "MS Teams notification webhook"
+    required: true
+  MS_TEAMS_NOTIFICATION_TITLE:
+    description: "MS Teams notification title"
+    required: true
+  DOCKER_ENVIRONMENT_PARAMETERS:
+    description: "Environment variables of Docker image with tests"
+    required: true
+  FILES_TO_UPLOAD:
+    description: "List of files to upload as archive"
+    required: true
+  FILES_TO_REPORT:
+    description: "List of files to create and publish report"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set 'tag_to_run' value
+      id: tag_to_run
+      shell: bash
+      run: |
+        USER_INPUT=${{ github.event.inputs.tag_to_run }}
+        echo "value=${USER_INPUT:-"latest"}" >> $GITHUB_OUTPUT
+
+    - name: Run integration tests
+      uses: addnab/docker-run-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ inputs.GHCR_PULL_TOKEN }}
+        image: ghcr.io/empowerplatform/empower-integration-tests:${{ steps.tag_to_run.outputs.value }}
+        options: >
+          -v ${{ github.workspace }}:/out
+          ${{ inputs.DOCKER_ENVIRONMENT_PARAMETERS }}
+        run: |
+          set -x
+          chmod +x scripts/*.sh
+          cp -v scripts/*.sh /out
+          touch /out/app.info
+          ${{ inputs.COMMAND_TO_RUN_TESTS }}
+
+    - name: Get app info
+      id: app_info
+      if: always()
+      shell: bash
+      run: |
+        app_info="$(cat ${{ github.workspace }}/app.info)"
+        echo "value=$app_info" >> $GITHUB_OUTPUT
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v3.1.2
+      if: always()
+      with:
+        name: test-artifacts
+        path: ${{ inputs.FILES_TO_UPLOAD }}
+        if-no-files-found: ignore
+
+    - name: Publish results
+      uses: EnricoMi/publish-unit-test-result-action@v2.6.1
+      id: results
+      if: always()
+      with:
+        files: ${{ inputs.FILES_TO_REPORT }}
+        compare_to_earlier_commit: false
+        test_changes_limit: 0
+        comment_mode: off
+        time_unit: seconds
+        job_summary: true
+        action_fail: true
+        action_fail_on_inconclusive: true
+        fail_on: "test failures"
+
+    - name: Send MS Teams notification
+      if: always()
+      shell: bash
+      run: ${{ github.workspace }}/send_notification.sh
+      env:
+        JSON: ${{ steps.results.outputs.json }}
+        APP_INFO: ${{ steps.app_info.outputs.value }}
+        RUN_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        MS_TEAMS_NOTIFICATION_TITLE: ${{ inputs.MS_TEAMS_NOTIFICATION_TITLE }}
+        MS_TEAMS_NOTIFICATION_WEBHOOK: ${{ inputs.MS_TEAMS_NOTIFICATION_WEBHOOK }}

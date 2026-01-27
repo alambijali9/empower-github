@@ -1,0 +1,16 @@
+
+name: Push Api Docker Image 
+description: "build and push image to docker repository"
+
+inputs:
+  message:
+    description: "message to echo"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+  -  name: Echo Message
+     run: |
+        echo 'hello'
+     shell: bash

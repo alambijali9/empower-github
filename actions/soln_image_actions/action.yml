@@ -1,0 +1,30 @@
+name: Solution Docker Image 
+description: "get version based on gitversion plugin"
+
+inputs:
+  api_version:
+    description: "api version"
+    required: true
+  registry_token:
+    description: "registry token"
+    required: true
+  environment:
+    description: "dv,in,qa,sg,pd"
+    required: true
+    default: "dv"
+runs:
+  using: "composite"
+  steps:
+  - uses: empowerplatform/empower-github/actions/image_actions@main
+    name: Build & push Docker image to gihub repo
+    with:
+      api_version: ${{ env.GITVERSION_SEMVER }} 
+      name: Build & push Docker image to gihub repo
+      registry: ghcr.io
+      registry_user: ${{ github.actor }}
+      registry_token: ${{ inputs.registry_token }}
+      dockerfile: "Dockerfile.deploy"
+
+  - name: Run deploy to dv
+    run: docker run -e "TARGET_ENV=${{environment}}" -t empower_deploy 
+    shell: bash

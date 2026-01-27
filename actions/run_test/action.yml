@@ -1,0 +1,136 @@
+name: Run tests
+description: "Module to run tests and produce code coverage"
+
+inputs:
+  GITHUB_TOKEN:
+    description: "gh token"
+    required: true
+  SONAR_TOKEN:
+    description: 'The token used by sonarcloud.'
+    required: true
+  DEFAULT_BRANCH:
+    description: "name of the repository default branch, e.g. main or development, etc."
+    required: false
+  APP_FOLDER:
+    description: "Application folder"
+    required: false
+    default: ""
+  DOCKERFILE_FULL_PATH:
+    description: "path to the Docker file with tests"
+    required: false
+  TESTS_USE_DOCKER_COMPOSE:
+    description: "if test is run using docker-compose"
+    required: false
+
+outputs:
+  coverage-report-path:
+    description: "Path to the generated coverage.xml report"
+    value: ${{ steps.coverage-path.outputs.path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Calculate Absolute PAth For App Folder
+      id: ABSOLUTE_APP_FOLDER
+      shell: bash
+      run: |
+        APP_FOLDER=${{ inputs.APP_FOLDER }}
+        ABSOLUTE_APP_FOLDER=${APP_FOLDER##\/}
+        ABSOLUTE_APP_FOLDER=${ABSOLUTE_APP_FOLDER##.\/}
+        ABSOLUTE_APP_FOLDER=${ABSOLUTE_APP_FOLDER%\/}
+        ABSOLUTE_APP_FOLDER=$([[ ! -z $ABSOLUTE_APP_FOLDER ]] && echo "$PWD/$ABSOLUTE_APP_FOLDER/" || echo "$PWD/")
+        echo "ABSOLUTE_APP_FOLDER=$ABSOLUTE_APP_FOLDER" >> $GITHUB_ENV
+
+    - name: execute pytests from docker-compose; out coverage.xml
+      if: ${{ inputs.TESTS_USE_DOCKER_COMPOSE == 'true' }}
+      shell: bash
+      run: |
+        sudo chmod 777 ${{ env.ABSOLUTE_APP_FOLDER }}
+        export epochTime=`date +%s`
+        docker compose -p $epochTime --env-file .env.test -f docker-compose-tests.yml build
+        docker compose -p $epochTime --env-file .env.test -f docker-compose-tests.yml run --rm  \
+           -v ${{ env.ABSOLUTE_APP_FOLDER }}:/out \
+           test-api
+        docker compose -p $epochTime --env-file .env.test -f docker-compose-tests.yml down
+
+    - name: execute pytests; out coverage.xml
+      if: ${{ inputs.TESTS_USE_DOCKER_COMPOSE != 'true' }}
+      id: unit_test
+      shell: bash
+      run: |
+       export epochTime=`date +%s`
+       sudo chmod 777 ${{ env.ABSOLUTE_APP_FOLDER }}
+       docker build \
+        --build-arg APP_FOLDER=${{ env.ABSOLUTE_APP_FOLDER }} \
+         -f ${{ inputs.DOCKERFILE_FULL_PATH }} \
+         -t tag:$epochTime .
+       docker run --rm \
+          -v ${{ env.ABSOLUTE_APP_FOLDER }}:/out \
+          tag:$epochTime
+
+
+    - name: Confirm Code Coverage Report
+      shell: bash
+      run: ls ${{ env.ABSOLUTE_APP_FOLDER }}
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: test-artifacts
+        path: ${{ inputs.APP_FOLDER }}/coverage.xml
+        if-no-files-found: ignore
+
+    - name: Pytest coverage comment
+      id: coverageComment
+      uses: MishaKav/pytest-coverage-comment@main
+      with:
+        pytest-xml-coverage-path:  ${{ env.ABSOLUTE_APP_FOLDER }}/coverage.xml
+        title: Unit Test Code Coverage
+        default-branch: ${{ inputs.DEFAULT_BRANCH }}
+        badge-title: Unit Test Code Coverage
+        hide-badge: false
+        hide-report: true
+
+    - name: Add Summary
+      uses: actions/github-script@v7
+      with:
+        script: |
+          core.summary.addRaw(${{ steps.coverageComment.outputs.summaryReport }}).write()
+
+    - uses: mshick/add-pr-comment@v2
+      with:
+        message: "Code coverage: ${{ steps.coverageComment.outputs.coverage }}"
+
+    - name: Fix Coverage Report Source Paths
+      shell: bash
+      run: |
+        COVERAGE_FILE="${{ env.ABSOLUTE_APP_FOLDER }}/coverage.xml"
+        if [ -f "$COVERAGE_FILE" ]; then
+          sed -i "s|<source>/app/backend</source>|<source>${{ env.ABSOLUTE_APP_FOLDER }}</source>|g" "$COVERAGE_FILE"
+        fi
+
+    - name: Set Coverage Report Path
+      id: coverage-path
+      shell: bash
+      run: echo "path=${{ env.ABSOLUTE_APP_FOLDER }}/coverage.xml" >> $GITHUB_OUTPUT
+
+    # Since sonarcloud runs in a container -- we need to do some string replacements to make this coverage be interpreted correctly
+#    - name: Override Coverage Source Path for Sonar
+#      shell: bash
+#      run: sed -i "s/<source>\/app<\/source>/<source>\/github\/workspace\/${{ env.ABSOLUTE_APP_FOLDER  }}<\/source>/g"  ${{ env.ABSOLUTE_APP_FOLDER }}/coverage.xml
+
+    # Pass api coverage data to sonarcloud
+
+#    - name: SonarCloud Scan
+#      uses: sonarsource/sonarcloud-github-action@master
+#      with:
+#        args: >
+#          -Dsonar.python.coverage.reportPaths=${{ env.ABSOLUTE_APP_FOLDER }}/coverage.xml
+#          -Dsonar.coverage.exclusions=**/${{ env.ABSOLUTE_APP_FOLDER }}/**/integration_tests/**
+#          -Dsonar.verbose=true
+#      env:
+#        GITHUB_TOKEN: ${{ inputs.GITHUB_TOKEN }}
+#        SONAR_TOKEN: ${{ inputs.SONAR_TOKEN }}
+
+   

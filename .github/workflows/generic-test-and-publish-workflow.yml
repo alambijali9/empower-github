@@ -1,0 +1,68 @@
+name: Publish package
+
+on:
+  workflow_call:
+    inputs:
+      service-name:
+        required: true
+        type: string
+      do-run-test:
+        required: false
+        type: boolean
+        default: false
+      tests-use-docker-compose:
+        required: false
+        type: boolean
+        default: false
+jobs:
+
+  run-test:
+    if: ${{ inputs.do-run-test }}
+    runs-on: pd-cluster
+    steps:
+    - uses: actions/checkout@master
+      with:
+        ref: ${{ github.event.pull_request.head.sha }}
+        fetch-depth: 0
+
+    - name: Get keyvault secrets
+      uses: empowerplatform/empower-github/actions/get_keyvault_secrets@main
+      id: getSecret
+      with:
+        SECRETS: "gha-sonar-token"
+        KEYVAULT_NAME: "empcentral-pd-kv"
+        KEYVAULT_CREDENTIALS: ${{ secrets.INTERNAL_SP_CREDENTIALS }}
+
+    - name: Test
+      uses: empowerplatform/empower-github/actions/run_test@main
+      with:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        SONAR_TOKEN: ${{ steps.getSecret.outputs.gha-sonar-token }}
+        SERVICE_NAME: ${{ inputs.service-name }}
+        TESTS_USE_DOCKER_COMPOSE: ${{ inputs.tests-use-docker-compose }}
+
+  publish:
+    runs-on: pd-cluster
+    needs: run-test
+    if: |
+      always() && 
+      (needs.run-test.result == 'success' || needs.run-test.result == 'skipped')
+    steps:
+      - uses: actions/checkout@master
+        with:
+          fetch-depth: 0
+
+      - name: Get keyvault secrets
+        uses: empowerplatform/empower-github/actions/get_keyvault_secrets@main
+        id: getSecret
+        with:
+          SECRETS: "gha-hsal-pypi-admin-password"
+          KEYVAULT_NAME: "empcentral-pd-kv"
+          KEYVAULT_CREDENTIALS: ${{ secrets.INTERNAL_SP_CREDENTIALS }}
+
+      - name: Publish package
+        uses: empowerplatform/empower-github/actions/publish_private_pypi@main
+        with:
+            PYPI_USERNAME: admin
+            PYPI_PASSWORD: ${{ steps.getSecret.outputs.gha-hsal-pypi-admin-password }}
+            WORKING_DIRECTORY: ./${{ inputs.service-name }}

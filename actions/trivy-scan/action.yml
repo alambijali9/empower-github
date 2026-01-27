@@ -1,0 +1,70 @@
+name: Trivy Python Package Scan
+description: Scan Docker image for Python package vulnerabilities using Trivy
+inputs:
+  image-ref:
+    description: 'Docker image reference (e.g., ghcr.io/org/image:tag)'
+    required: true
+  output:
+    description: 'Output file path for the Trivy report'
+    required: false
+    default: 'trivy-report.txt'
+runs:
+  using: "composite"
+  steps:
+  # Runs image scan using trivy,configured only to scan for dependencies for now.Only uploads results to GH artifacts.
+    - name: Run Trivy Image Scan
+      uses: aquasecurity/trivy-action@master
+      with:
+        image-ref: ${{ inputs.image-ref }}
+        format: 'table'
+        scan-type: image
+        ignore-unfixed: true
+        output: ${{ inputs.output }}
+        vuln-type: 'library'
+        scanners: 'vuln'
+      env:
+        TRIVY_DISABLE_VEX_NOTICE: true
+
+    - name: Upload Trivy Scan Report as Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: trivy-report
+        path: ${{ inputs.output }}
+        retention-days: 30
+
+    - name: Publish Trivy Output to Summary
+      shell: bash
+      run: |
+        if [[ -s "${{ inputs.output }}" ]]; then
+          {
+            echo "### :mag: Trivy Python Package Scan Report"
+            echo "<details><summary>Click to expand</summary>"
+            echo ""
+            echo '```'
+            cat "${{ inputs.output }}"
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Run Microsoft Security DevOps
+      uses: microsoft/security-devops-action@latest
+      id: msdo
+      continue-on-error: true
+      env:
+        # Trivy configuration for Docker image scanning (OS + libraries)
+        GDN_TRIVY_ACTION: image
+        GDN_TRIVY_TARGET: ${{ inputs.image-ref }}
+        GDN_TRIVY_SEVERITIES: HIGH,CRITICAL
+        GDN_TRIVY_IGNOREUNFIXED: true
+        GDN_TRIVY_VULNTYPES: 'library'
+        GDN_RUN_LOGGERACTIONS: true
+        GDN_RUN_GITHUB: true
+      with:
+        tools: trivy,bandit,checkov
+
+    - name: Upload msdo scan results as a workflow artifact
+      uses: actions/upload-artifact@v4
+      with:  
+        name: msdoalerts
+        path: ${{ steps.msdo.outputs.sarifFile }}

@@ -1,0 +1,122 @@
+name: Automerge Workflow
+
+on:
+  workflow_call:
+    # There are no required inputs to this workflow at this time.
+    # Provide params for sensitive projects, but these will be kept consistent with
+    # the needs of most internal Empower / NPD services.
+    inputs:
+      auto-merge:
+        description: 'Should auto-merge be enabled?  Which type?'
+        required: false
+        type: string
+        #options:
+        #  - disabled
+        #  - squash
+        default: 'squash'
+      auto-merge-actors:
+        description: 'Filters PRs to be auto-merged to the provided actor.  Default is `dependabot[bot]`, use `any` for all.'
+        required: false
+        type: string
+        default: 'dependabot[bot]'
+      auto-approve-type:
+        description: 'PRs opened by dependabot will be approved automatically based on the nature of change.'
+        required: false
+        type: string
+        #options:
+        #  - all # includes below
+        #  - security # includes below
+        #  - version-update
+        #  - none
+        default: 'semver-minor'
+      auto-approve-dependency-type:
+        description: 'PRs opened by dependabot will be approved automatically based on the level of change.'
+        required: false
+        type: string
+        #options:
+        #  - semver-major # includes below
+        #  - semver-minor # includes below
+        #  - semver-patch
+        #  - none
+        default: 'semver-minor'
+
+# This workflow requires permission to edit pull requests.
+permissions:
+  checks: write
+  pull-requests: write # Required for labeling
+  issues: write # Required for labeling
+  contents: write # Required to auto-close the PR
+  repository-projects: write # Required for labeling
+  actions: read
+  security-events: write # Required for dependabot
+  statuses: write
+
+jobs:
+  auto-merge-check:
+    runs-on: ubuntu-latest
+
+    # This workflow ONLY runs on PRs.  Include elsewhere but it won't run.
+    # (1) If it is a pull request we will run this workflow.
+    # (2) Or if it is pull request target AND it's not closed we will run it.
+    if: | 
+      (github.event_name == 'pull_request' && github.event.action != 'closed')
+      || (github.event_name == 'pull_request_target' && github.event.action != 'closed')
+
+    # At this time, this job only fires on dependabot.
+    # This may be changed in the future, but dependabot will be the default.
+    steps:
+      # ONLY DEPENDABOT: Pull metadata about the type of change.
+      # https://github.com/dependabot/fetch-metadata
+      - name: Pull Dependabot Metadata if Applicable
+        if: ${{ github.actor == 'dependabot[bot]' }}
+        id: metadata
+        uses: dependabot/fetch-metadata@v1
+        with:
+          github-token: "${{ secrets.GITHUB_TOKEN }}"
+          # Disabling to see if it resolves an access error.
+          #alert-lookup: true
+          #compat-lookup: true
+
+      # ONLY DEPENDABOT: Add labels for Production
+      # See https://docs.github.com/en/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+      - name: Add a Label for Production Types
+        if: ${{ github.actor == 'dependabot[bot]' && steps.metadata.outputs.dependency-type == 'direct:production' }}
+        run: gh pr edit "$PR_URL" --add-label "production"
+        env:
+          PR_URL: ${{github.event.pull_request.html_url}}
+          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+
+      # ONLY DEPENDABOT: Add labels for Development
+      - name: Add a Label for Development Types
+        if: ${{ github.actor == 'dependabot[bot]' &&  steps.metadata.outputs.dependency-type == 'direct:development' }}
+        run: gh pr edit "$PR_URL" --add-label "development"
+        env:
+          PR_URL: ${{github.event.pull_request.html_url}}
+          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+
+      # ONLY DEPENDABOT: Add labels for Security
+      - name: Add a Label for Security Types
+        if: ${{ github.actor == 'dependabot[bot]' &&  startsWith(steps.metadata.outputs.update-type, 'security') }}
+        run: gh pr edit "$PR_URL" --add-label "security"
+        env:
+          PR_URL: ${{github.event.pull_request.html_url}}
+          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+
+      # ANY ACTOR: The workflow will enable automatic merging with squash type merges.
+      - name: Enable auto-merge for if applicable to PR
+        if: (inputs.auto-merge == 'squash' && (inputs.auto-merge-actors == github.actor || inputs.auto-merge-actors == 'any'))
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{github.event.pull_request.html_url}}
+          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+
+      # ONLY DEPENDABOT: If autoapprove conditions are true, it will be so.
+      - name: Auto-approve Certain Dependabot PRs
+        if: |
+          github.actor == 'dependabot[bot]' 
+          && endsWith(steps.metadata.outputs.update-type, inputs.auto-approve-dependency-type)
+          && (inputs.auto-approve-type == 'any' || startsWith(steps.metadata.outputs.update-type, inputs.auto-approve-type))
+        run: gh pr review --approve -b "[Bot] Auto-approving ${{ inputs.auto-approve-type }}." "$PR_URL"
+        env:
+          PR_URL: ${{github.event.pull_request.html_url}}
+          GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
