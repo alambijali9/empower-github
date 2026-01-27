@@ -31,7 +31,7 @@ jobs:
     environment: ${{ inputs.client == 'capax' && 'qa' || null }}
     steps:
       - name: Checkout empower-tenant Repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v6
         with:
           repository: empowerplatform/empower-tenant
           ref: main  # Set the value to private branch for testing.
