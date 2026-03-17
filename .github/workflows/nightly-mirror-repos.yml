@@ -57,14 +57,14 @@ jobs:
     steps:
       - name: Generate a token for the source organization
         id: generate_source_token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ needs.getSecrets.outputs.gha_app_id }}
           private-key: ${{ needs.getSecrets.outputs.gha_app_private_key }}
 
       - name: Generate a token for the destination organization
         id: generate_destination_token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ needs.getDestinationSecrets.outputs.gha_app_id }}
           private-key: ${{ needs.getDestinationSecrets.outputs.gha_app_private_key }}
