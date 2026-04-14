@@ -70,7 +70,7 @@ jobs:
       - name: Pull Dependabot Metadata if Applicable
         if: ${{ github.actor == 'dependabot[bot]' }}
         id: metadata
-        uses: dependabot/fetch-metadata@v1
+        uses: dependabot/fetch-metadata@v3
         with:
           github-token: "${{ secrets.GITHUB_TOKEN }}"
           # Disabling to see if it resolves an access error.
